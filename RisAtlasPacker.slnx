@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="RisAtlasPacker.Examples.Pack/RisAtlasPacker.Examples.Pack.csproj" />
+  <Project Path="RisAtlasPacker.Tests/RisAtlasPacker.Tests.csproj" />
+  <Project Path="RisAtlasPacker/RisAtlasPacker.csproj" />
+</Solution>

@@ -1,0 +1,83 @@
+name: Publish Development Preview NuGet Package
+
+permissions:
+  contents: read
+  packages: write
+
+on:
+  push:
+    branches:
+      - develop
+
+jobs:
+  build_and_publish_preview:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract version from CHANGELOG.md
+        id: extract_version
+        run: |
+          if [ ! -f CHANGELOG.md ]; then
+            echo "CHANGELOG.md not found!"
+            exit 1
+          fi
+
+          BASE_VERSION=$(grep -m1 -oP '(?<=## \[)[^]]+' CHANGELOG.md)
+
+          if [ -z "$BASE_VERSION" ]; then
+            echo "Could not extract version from CHANGELOG.md"
+            exit 1
+          fi
+
+          DATETIME=$(date -u +'%Y%m%d%H%M%S')
+          PREVIEW_VERSION="${BASE_VERSION}-preview.${DATETIME}"
+
+          echo "Preview version: $PREVIEW_VERSION"
+          echo "VERSION=$PREVIEW_VERSION" >> $GITHUB_ENV
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build
+        run: dotnet build ./RisAtlasPacker.slnx --configuration Release
+
+      - name: Test
+        run: dotnet test ./RisAtlasPacker.slnx --configuration Release --no-build
+
+      - name: Pack
+        run: |
+          dotnet pack ./RisAtlasPacker/RisAtlasPacker.csproj \
+            --configuration Release \
+            --no-build \
+            /p:PackageVersion=${{ env.VERSION }}
+
+      - name: Find NuGet packages
+        id: find_pkgs
+        run: |
+          mapfile -t packages < <(find ./RisAtlasPacker -name "*.nupkg" ! -name "*symbols*.nupkg")
+
+          if [ ${#packages[@]} -eq 0 ]; then
+            echo "No .nupkg files found!"
+            exit 1
+          fi
+
+          {
+            echo "packages<<EOF"
+            printf '%s\n' "${packages[@]}"
+            echo "EOF"
+          } >> $GITHUB_OUTPUT
+
+      - name: Publish preview NuGet packages
+        run: |
+          while IFS= read -r pkg; do
+            [[ -z "$pkg" ]] && continue
+            echo "Publishing preview $pkg"
+            dotnet nuget push "$pkg" \
+              --api-key ${{ secrets.NUGET_API_KEY }} \
+              --source https://api.nuget.org/v3/index.json \
+              --skip-duplicate
+          done <<< "${{ steps.find_pkgs.outputs.packages }}"
